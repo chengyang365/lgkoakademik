@@ -116,7 +116,10 @@
             searchQuery: '',
             
             // 学生光荣榜专属状态
-            studentSearchQuery: '', 
+            studentSearchQuery: '',
+            selectedAchievementCompetitionIds: null,
+            achievementSelectionYear: '',
+            studentCompetitionPickerOpen: false,
             studentRecordsViewMode: localStorage.getItem('app_student_view') || 'grid',
             studentRecordsSortBy: localStorage.getItem('app_student_sort') || 'awards',
             
@@ -242,6 +245,11 @@
                 label_total_awards: "项大奖",
                 label_sort_awards: "按获取荣誉排列",
                 label_sort_class: "按所属班级排列",
+                label_achievement_competitions: "纳入比赛项目",
+                label_all_competitions: "全部比赛",
+                label_competition_count: "个项目",
+                btn_select_all_competitions: "全选",
+                btn_clear_competitions: "清空",
                 btn_copy: "一键复制",
                 msg_copied: "荣誉记录已复制！可直接粘贴至报告中。"
             },
@@ -350,6 +358,11 @@
                 label_total_awards: "Anugerah",
                 label_sort_awards: "Susun ikut Anugerah",
                 label_sort_class: "Susun ikut Kelas",
+                label_achievement_competitions: "Sertakan pertandingan",
+                label_all_competitions: "Semua pertandingan",
+                label_competition_count: "acara",
+                btn_select_all_competitions: "Pilih semua",
+                btn_clear_competitions: "Kosongkan",
                 btn_copy: "Salin Rekod",
                 msg_copied: "Rekod pencapaian telah disalin!"
             },
@@ -458,6 +471,11 @@
                 label_total_awards: "Awards",
                 label_sort_awards: "Sort by Honors",
                 label_sort_class: "Sort by Class",
+                label_achievement_competitions: "Include competitions",
+                label_all_competitions: "All competitions",
+                label_competition_count: "items",
+                btn_select_all_competitions: "Select all",
+                btn_clear_competitions: "Clear",
                 btn_copy: "Copy",
                 msg_copied: "Achievement records copied to clipboard!"
             }
@@ -816,6 +834,49 @@
             updateDOM();
         };
 
+        const achievementCompetitionStorageKey = year => 'app_achievement_competitions:' + String(year);
+        const getAchievementCompetitionSelection = () => {
+            const year = String(state.selectedYear || '');
+            if (state.achievementSelectionYear !== year) {
+                state.achievementSelectionYear = year;
+                try {
+                    const saved = localStorage.getItem(achievementCompetitionStorageKey(year));
+                    const parsed = saved === null ? null : JSON.parse(saved);
+                    state.selectedAchievementCompetitionIds = parsed === null || Array.isArray(parsed) ? parsed : null;
+                } catch (_) {
+                    state.selectedAchievementCompetitionIds = null;
+                }
+            }
+            return state.selectedAchievementCompetitionIds;
+        };
+        const getAchievementAwards = () => {
+            const selected = getAchievementCompetitionSelection();
+            return state.dbResults.filter(r => r.rank && String(r.rank).trim() !== ''
+                && (!Array.isArray(selected) || selected.includes(String(r.competitionId))));
+        };
+        const toggleAchievementCompetition = (id, checked) => {
+            const competitionId = String(id || '');
+            const available = state.competitionItems.map(c => String(c.id));
+            if (!available.includes(competitionId)) return;
+            const selection = getAchievementCompetitionSelection();
+            const next = new Set(Array.isArray(selection) ? selection : available);
+            if (checked) next.add(competitionId); else next.delete(competitionId);
+            state.selectedAchievementCompetitionIds = Array.from(next);
+            localStorage.setItem(achievementCompetitionStorageKey(state.selectedYear), JSON.stringify(state.selectedAchievementCompetitionIds));
+            updateDOM();
+        };
+        const setAllAchievementCompetitions = selectAll => {
+            state.achievementSelectionYear = String(state.selectedYear || '');
+            state.selectedAchievementCompetitionIds = selectAll ? null : [];
+            const key = achievementCompetitionStorageKey(state.selectedYear);
+            if (selectAll) localStorage.removeItem(key);
+            else localStorage.setItem(key, '[]');
+            updateDOM();
+        };
+        const setStudentCompetitionPickerOpen = open => {
+            state.studentCompetitionPickerOpen = !!open;
+        };
+
         // 🌟 纯净版复制功能 (包含智能名次翻译)
         const copyStudentRecords = (encodedStuName, encodedStuClass, encodedAwardsJson) => {
             const awards = JSON.parse(decodeURIComponent(encodedAwardsJson));
@@ -840,7 +901,7 @@
 
         // 🌟 导出光荣榜到 Excel
         const exportStudentRecordsToExcel = () => {
-            let awards = state.dbResults.filter(r => r.rank && r.rank.trim() !== '');
+            let awards = getAchievementAwards();
             if (state.studentSearchQuery) {
                 const q = state.studentSearchQuery.toLowerCase();
                 awards = awards.filter(r => 
@@ -1561,7 +1622,7 @@
         };
 
         const renderStudentRecordsTab = () => {
-            let awards = state.dbResults.filter(r => r.rank && r.rank.trim() !== '');
+            let awards = getAchievementAwards();
 
             if (state.studentSearchQuery) {
                 const q = state.studentSearchQuery.toLowerCase();
@@ -1694,6 +1755,33 @@
                         </div>
                         
                         <div class="flex flex-col md:flex-row gap-3 w-full">
+                            <details ${state.studentCompetitionPickerOpen ? 'open' : ''} ontoggle="app.setStudentCompetitionPickerOpen(this.open)" class="relative w-full md:w-auto flex-shrink-0">
+                                <summary class="list-none cursor-pointer bg-white border border-slate-300 rounded-xl px-3 py-2.5 shadow-sm text-sm font-bold text-slate-700 flex items-center gap-2 select-none">
+                                    <i class="fas fa-filter text-indigo-500"></i>
+                                    <span>${t('label_achievement_competitions')}</span>
+                                    <span class="text-indigo-600">${(() => {
+                                        const selected = getAchievementCompetitionSelection();
+                                        const ids = state.competitionItems.map(c => String(c.id));
+                                        const count = Array.isArray(selected) ? ids.filter(id => selected.includes(id)).length : ids.length;
+                                        return count === ids.length ? t('label_all_competitions') : `${count}/${ids.length} ${t('label_competition_count')}`;
+                                    })()}</span>
+                                    <i class="fas fa-chevron-down text-slate-400 text-xs"></i>
+                                </summary>
+                                <div class="absolute left-0 top-full mt-2 z-40 w-72 max-h-80 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl p-3">
+                                    <div class="flex justify-between gap-2 pb-2 mb-2 border-b border-slate-100">
+                                        <button type="button" onclick="app.setAllAchievementCompetitions(true)" class="text-xs font-bold text-indigo-600 hover:underline">${t('btn_select_all_competitions')}</button>
+                                        <button type="button" onclick="app.setAllAchievementCompetitions(false)" class="text-xs font-bold text-slate-500 hover:underline">${t('btn_clear_competitions')}</button>
+                                    </div>
+                                    ${state.competitionItems.map(comp => {
+                                        const selected = getAchievementCompetitionSelection();
+                                        const checked = !Array.isArray(selected) || selected.includes(String(comp.id));
+                                        return `<label class="flex items-start gap-2 py-1.5 cursor-pointer text-sm text-slate-700 hover:text-indigo-700">
+                                            <input type="checkbox" value="${escapeHTML(String(comp.id))}" onchange="app.toggleAchievementCompetition(this.value, this.checked)" ${checked ? 'checked' : ''} class="mt-0.5 accent-indigo-600">
+                                            <span>${escapeHTML(comp.name)}</span>
+                                        </label>`;
+                                    }).join('')}
+                                </div>
+                            </details>
                             <div class="relative flex-grow">
                                 <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
                                 <input type="text" id="student-search" oninput="state.studentSearchQuery = this.value; app.render();" value="${escapeHTML(state.studentSearchQuery || '')}" placeholder="${t('ph_search_student_records')}" 
@@ -2510,6 +2598,9 @@
             goToStudentRecords: () => { state.currentTab = 'student_records'; state.studentSearchQuery = ''; updateDOM(); },
             toggleStudentViewMode,
             changeStudentSort,
+            toggleAchievementCompetition,
+            setAllAchievementCompetitions,
+            setStudentCompetitionPickerOpen,
             copyStudentRecords,
             exportStudentRecordsToExcel,
             goHome,
